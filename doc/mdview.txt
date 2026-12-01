@@ -1,0 +1,79 @@
+*mdview.txt*  Markdown preview in the browser
+
+==============================================================================
+INTRODUCTION                                                          *mdview*
+
+mdview renders Markdown files as GitHub-style pages in the default browser.
+In Neovim, it runs `mdview serve` for the project root of the file:
+
+- Links between Markdown files open the linked file as a page.
+- After a save, the open page reloads by itself.
+- Click an image or a Mermaid diagram to enlarge it.
+
+The project root is the Git root of the file, or else the file's folder.
+Links to files outside that root do not work. The page shows the saved file,
+not unsaved changes in the buffer.
+
+==============================================================================
+REQUIREMENTS                                             *mdview-requirements*
+
+- Bun (https://bun.sh) on PATH, or set in |g:mdview|.
+- No build step. The repository runs as it is after a clone.
+
+==============================================================================
+COMMANDS                                                     *mdview-commands*
+
+                                                                *:MdviewOpen*
+:MdviewOpen [file]
+    Open [file] in the browser. Without [file], open the current buffer's
+    file. The first call for a project root starts its server.
+
+                                                                *:MdviewStop*
+:MdviewStop
+    Stop all servers. Neovim also stops them when it quits.
+
+==============================================================================
+MAPPINGS                                                     *mdview-mappings*
+
+                                                         *<Plug>(mdview-open)*
+<Plug>(mdview-open)
+    Same as |:MdviewOpen| without an argument. The plugin maps no keys.
+    Example for Markdown buffers: >lua
+
+    vim.api.nvim_create_autocmd('FileType', {
+      pattern = 'markdown',
+      callback = function(ev)
+        vim.keymap.set('n', '<leader>cp', '<Plug>(mdview-open)', { buffer = ev.buf })
+      end,
+    })
+<
+==============================================================================
+CONFIGURATION                                                       *g:mdview*
+
+Set `vim.g.mdview` before the first use. All fields are optional: >lua
+
+    vim.g.mdview = {
+      bun = 'bun', -- Bun executable
+    }
+<
+==============================================================================
+HOW IT WORKS                                                   *mdview-server*
+
+`mdview serve <root>` listens on 127.0.0.1 on a free port. Its first output
+line is its URL. The server:
+
+- Renders each Markdown file on request and sends other files as they are.
+- Shows README.md for a folder.
+- Only sends files below the root, also through symlinks.
+- Refuses requests with an unexpected Host header, so other websites cannot
+  read local files through it.
+- Watches the files of open pages and tells them to reload after a change.
+
+The server stops when Neovim closes its stdin, also when Neovim crashes.
+
+==============================================================================
+HEALTH                                                         *mdview-health*
+
+|:checkhealth| mdview checks Bun and the script, and lists running servers.
+
+ vim:tw=78:ts=8:ft=help:norl:
