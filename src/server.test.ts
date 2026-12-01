@@ -10,12 +10,26 @@ let server: Awaited<ReturnType<typeof serve>>
 beforeAll(async () => {
   dir = await realpath(await mkdtemp(join(tmpdir(), 'mdview-')))
   const root = join(dir, 'root')
-  await mkdir(join(root, 'docs'), { recursive: true })
-  await writeFile(join(root, 'README.md'), '# Home\n\n[Guide](docs/guide.md) ![logo](logo.svg)\n')
+  await mkdir(join(root, 'docs', 'z folder'), { recursive: true })
+  await mkdir(join(root, 'docs', 'a folder'))
+  await writeFile(
+    join(root, 'README.md'),
+    '# Home\n\n[Docs](docs) [Guide](docs/guide.md) ![logo](logo.svg)\n',
+  )
+  await writeFile(join(root, 'index.md'), '# Lower priority\n')
   await writeFile(join(root, 'docs', 'guide.md'), '# Guide\n\n[Home](../README.md)\n')
+  await writeFile(join(root, 'docs', 'A & [draft] #1.MARKDOWN'), '# Draft\n')
+  await writeFile(join(root, 'docs', 'notes.txt'), 'Notes\n')
+  await writeFile(
+    join(root, 'docs', 'z folder', 'index.md'),
+    '# Folder index\n\n[Guide](../guide.md)\n',
+  )
   await writeFile(join(root, 'logo.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>')
   await writeFile(join(dir, 'secret.md'), '# Secret\n')
   await symlink(join(dir, 'secret.md'), join(root, 'leak.md'))
+  await symlink(join(dir, 'secret.md'), join(root, 'docs', 'README.md'))
+  await symlink(join(dir, 'secret.md'), join(root, 'docs', 'outside.md'))
+  await symlink(join(root, 'docs', 'z folder'), join(root, 'docs', 'linked folder'))
   server = await serve(root)
 })
 
@@ -37,6 +51,7 @@ describe('serve', () => {
     expect(html).toContain('Guide</h1>')
     expect(html).toContain('href="../README.md"')
     expect(html).toContain('new EventSource("/__mdview/events?file=docs%2Fguide.md")')
+    expect(html).not.toContain('popovertarget')
   })
 
   test('sends other files as they are', async () => {
@@ -45,12 +60,21 @@ describe('serve', () => {
     expect(await response.text()).toContain('<svg')
   })
 
-  test('shows the README of a folder and adds the trailing slash first', async () => {
-    const redirect = await get('/docs')
-    expect(redirect.status).toBe(301)
-    expect(redirect.headers.get('location')).toBe('/docs/')
-    const response = await get('/')
-    expect(await response.text()).toContain('Home</h1>')
+  test('shows a folder menu alongside the README or index.md', async () => {
+    const home = await (await get('/')).text()
+    const [article, controls] = home.split('</article>')
+    expect(article).toContain('Home</h1>')
+    expect(article).toContain('href="docs"')
+    expect(article).not.toContain('href="./index.md"')
+    expect(controls).toContain('popovertarget="mdview:directory-menu" aria-label="Browse folder"')
+    expect(controls).toContain('id="mdview:directory-menu" popover')
+    expect(controls).toContain('href="./index.md"')
+    expect(controls).toContain('new EventSource("/__mdview/events?file=README.md")')
+
+    const index = await (await get('/docs/z%20folder/')).text()
+    expect(index).toContain('Folder index</h1>')
+    expect(index).toContain('href="../guide.md"')
+    expect(index).toContain('href="../">Parent folder</a>')
   })
 
   test('refuses files outside the root, also through symlinks', async () => {
@@ -62,6 +86,51 @@ describe('serve', () => {
   test('refuses requests for another host name', async () => {
     expect((await get('/README.md', 'example.com')).status).toBe(403)
     expect((await get('/README.md', `localhost:${server.port}`)).status).toBe(200)
+  })
+})
+
+describe('directory contents', () => {
+  test('lists subfolders and Markdown files when a folder has no usable index', async () => {
+    const redirect = await get('/docs')
+    expect(redirect.status).toBe(301)
+    expect(redirect.headers.get('location')).toBe('/docs/')
+
+    const response = await get('/docs/')
+    expect(response.status).toBe(200)
+    expect(response.headers.get('content-type')).toContain('text/html')
+    const html = await response.text()
+    expect(html).toContain('<h1>Contents of /docs/</h1>')
+    expect(Array.from(html.matchAll(/href="([^"]+)"/gu), (match) => match[1])).toEqual([
+      '../',
+      './a%20folder/',
+      './linked%20folder/',
+      './z%20folder/',
+      './A%20%26%20%5Bdraft%5D%20%231.MARKDOWN',
+      './guide.md',
+    ])
+    expect(html).toContain('A &amp; [draft] #1.MARKDOWN</a>')
+
+    const draft = await get('/docs/A%20%26%20%5Bdraft%5D%20%231.MARKDOWN')
+    expect(await draft.text()).toContain('Draft</h1>')
+    const linked = await get('/docs/linked%20folder/')
+    expect(await linked.text()).toContain('Folder index</h1>')
+  })
+
+  test('shows an empty state and keeps the parent link inside the served root', async () => {
+    const response = await get('/docs/a%20folder/')
+    expect(response.status).toBe(200)
+    const html = await response.text()
+    expect(html).toContain('No subfolders or Markdown files.')
+    expect(html).toContain('href="../"')
+
+    const emptyRoot = await serve(join(dir, 'root', 'docs', 'a folder'))
+    try {
+      const root = await fetch(emptyRoot.url)
+      expect(root.status).toBe(200)
+      expect(await root.text()).not.toContain('href="../"')
+    } finally {
+      await emptyRoot.stop(true)
+    }
   })
 })
 

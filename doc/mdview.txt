@@ -63,7 +63,9 @@ HOW IT WORKS                                                   *mdview-server*
 line is its URL. The server:
 
 - Renders each Markdown file on request and sends other files as they are.
-- Shows README.md for a folder.
+- Shows the folder's index file when available. Select the folder icon in the
+  bottom-right corner to browse its subfolders and Markdown files. If there
+  is no index file, the contents page opens directly.
 - Only sends files below the root, also through symlinks.
 - Refuses requests with an unexpected Host header, so other websites cannot
   read local files through it.

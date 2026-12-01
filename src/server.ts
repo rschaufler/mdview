@@ -1,7 +1,8 @@
 import { watch } from 'node:fs'
-import { realpath, stat } from 'node:fs/promises'
+import { readdir, realpath, stat } from 'node:fs/promises'
 import { basename, dirname, extname, join, relative, sep } from 'node:path'
-import { renderPage } from './render.ts'
+import { renderDirectoryPage, renderPage } from './render.ts'
+import type { DirectoryEntry } from './render.ts'
 
 const EVENTS = '/__mdview/events'
 const MARKDOWN = new Set(['.md', '.markdown'])
@@ -38,19 +39,34 @@ async function respond(
     return events(file, request.signal)
   }
 
-  let path = await inside(top, url.pathname)
+  const path = await inside(top, url.pathname)
   if (path === undefined) return notFound()
   if ((await stat(path)).isDirectory()) {
-    // Relative links in an index page resolve against the folder only with a trailing slash.
+    // Relative links resolve against the folder only with a trailing slash.
     if (!url.pathname.endsWith('/')) return Response.redirect(`${url.pathname}/`, 301)
-    path = await indexFile(path)
-    if (path === undefined) return notFound()
+    const [index, entries] = await Promise.all([indexFile(top, path), listDirectory(top, path)])
+    const pathname = decodeURIComponent(url.pathname)
+    if (index === undefined) return htmlResponse(renderDirectoryPage(pathname, entries))
+    return htmlResponse(
+      renderDirectoryPage(pathname, entries, {
+        markdown: await Bun.file(index).text(),
+        sourcePath: index,
+        events: fileEventsUrl(top, index),
+      }),
+    )
   }
 
   if (!MARKDOWN.has(extname(path).toLowerCase()))
     return new Response(Bun.file(path), { headers: NO_STORE })
-  const stream = `${EVENTS}?file=${encodeURIComponent(relative(top, path).split(sep).join('/'))}`
-  const page = renderPage(await Bun.file(path).text(), path, { events: stream })
+  const page = renderPage(await Bun.file(path).text(), path, { events: fileEventsUrl(top, path) })
+  return htmlResponse(page)
+}
+
+function fileEventsUrl(top: string, path: string): string {
+  return `${EVENTS}?file=${encodeURIComponent(relative(top, path).split(sep).join('/'))}`
+}
+
+function htmlResponse(page: string): Response {
   return new Response(page, {
     headers: { ...NO_STORE, 'content-type': 'text/html; charset=utf-8' },
   })
@@ -58,28 +74,55 @@ async function respond(
 
 /** Resolves a URL path below `top`, following symlinks. Returns undefined for missing or outside paths. */
 async function inside(top: string, urlPath: string): Promise<string | undefined> {
-  let decoded: string
   try {
-    decoded = decodeURIComponent(urlPath)
+    return await resolveInside(top, join(top, decodeURIComponent(urlPath)))
   } catch {
     return undefined
   }
+}
+
+async function resolveInside(top: string, candidate: string): Promise<string | undefined> {
   let path: string
   try {
-    path = await realpath(join(top, decoded))
+    path = await realpath(candidate)
   } catch {
     return undefined
   }
   return path === top || path.startsWith(top + sep) ? path : undefined
 }
 
-async function indexFile(dir: string): Promise<string | undefined> {
+async function indexFile(top: string, dir: string): Promise<string | undefined> {
   for (const name of INDEX_FILES) {
     const path = join(dir, name)
     // oxlint-disable-next-line no-await-in-loop -- the first existing name wins
-    if (await Bun.file(path).exists()) return path
+    const resolved = await resolveInside(top, path)
+    // oxlint-disable-next-line no-await-in-loop -- the first existing name wins
+    if (resolved !== undefined && (await Bun.file(resolved).exists())) return path
   }
   return undefined
+}
+
+async function listDirectory(top: string, dir: string): Promise<DirectoryEntry[]> {
+  const entries = await readdir(dir, { withFileTypes: true })
+  const links = await Promise.all(
+    entries.map(async (entry) => {
+      const target = entry.isSymbolicLink()
+        ? await resolveInside(top, join(dir, entry.name))
+        : undefined
+      const info = target === undefined ? entry : await stat(target, { throwIfNoEntry: false })
+      const directory = info?.isDirectory() ?? false
+      const markdown =
+        info?.isFile() === true && MARKDOWN.has(extname(target ?? entry.name).toLowerCase())
+      if (!directory && !markdown) return null
+      return { name: entry.name, directory }
+    }),
+  )
+  return links
+    .filter((entry) => entry !== null)
+    .toSorted((a, b) => {
+      if (a.directory === b.directory) return a.name.localeCompare(b.name)
+      return a.directory ? -1 : 1
+    })
 }
 
 function notFound(): Response {
