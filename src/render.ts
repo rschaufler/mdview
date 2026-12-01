@@ -23,7 +23,7 @@ body { margin: 0; }
 const DIRECTORY_MENU_CSS = `
 .markdown-body.directory-toggle, .markdown-body.directory-menu {
   position: fixed;
-  inset: auto 16px 16px auto;
+  inset: 16px auto auto 16px;
   margin: 0;
   border: 1px solid var(--borderColor-default);
   box-shadow: 0 4px 16px #0003;
@@ -58,7 +58,7 @@ const DIRECTORY_MENU_CSS = `
   border-radius: 3px 3px 0 0;
 }
 .markdown-body.directory-menu {
-  bottom: 68px;
+  top: 68px;
   width: min(320px, calc(100vw - 32px));
   max-height: min(60vh, calc(100vh - 84px));
   overflow: auto;
@@ -67,6 +67,17 @@ const DIRECTORY_MENU_CSS = `
   overflow-wrap: anywhere;
 }
 .directory-menu h2 { font-size: 1.125rem; }
+@media (max-width: 1040px) {
+  .directory-controls {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    padding: 16px 16px 8px;
+    background: var(--page-bg);
+  }
+  .markdown-body.directory-toggle { position: static; }
+  .directory-controls + .markdown-body { padding-top: 16px; }
+}
 `
 
 const HLJS_HEAD = `
@@ -143,14 +154,15 @@ export function renderDirectoryPage(
   const contents = directoryLinks(pathname, entries)
   if (index === undefined) return page(`<h1>${heading}</h1>\n${contents}`, title)
 
-  const menu = `
+  const menu = `<div class="directory-controls">
 <button type="button" class="markdown-body directory-toggle" popovertarget="mdview:directory-menu" aria-label="Browse folder" title="Browse folder">
   <span class="directory-icon" aria-hidden="true"></span>
 </button>
 <nav class="markdown-body directory-menu" id="mdview:directory-menu" popover aria-labelledby="mdview:directory-heading">
 <h2 id="mdview:directory-heading">${heading}</h2>
 ${contents}
-</nav>`
+</nav>
+</div>`
   return page(renderMarkdown(index.markdown), basename(index.sourcePath), index.events, menu)
 }
 
@@ -180,10 +192,10 @@ function page(body: string, title: string, events?: string, directoryMenu = ''):
 <title>${Bun.escapeHTML(title)}</title>
 <style>${githubCss}${PAGE_CSS}${directoryMenu === '' ? '' : DIRECTORY_MENU_CSS}</style>${hasCode ? HLJS_HEAD : ''}
 </head>
-<body>
+<body>${directoryMenu}
 <article class="markdown-body">
 ${body}
-</article>${directoryMenu}${hasCode ? HLJS_BODY : ''}${hasMermaid ? MERMAID_BODY : ''}${hasFigures ? LIGHTBOX_BODY : ''}${events === undefined ? '' : reloadScript(events)}
+</article>${hasCode ? HLJS_BODY : ''}${hasMermaid ? MERMAID_BODY : ''}${hasFigures ? LIGHTBOX_BODY : ''}${events === undefined ? '' : reloadScript(events)}
 </body>
 </html>
 `

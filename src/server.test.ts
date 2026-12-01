@@ -62,14 +62,14 @@ describe('serve', () => {
 
   test('shows a folder menu alongside the README or index.md', async () => {
     const home = await (await get('/')).text()
-    const [article, controls] = home.split('</article>')
+    const [controls, article] = home.split('<article class="markdown-body">')
     expect(article).toContain('Home</h1>')
     expect(article).toContain('href="docs"')
     expect(article).not.toContain('href="./index.md"')
     expect(controls).toContain('popovertarget="mdview:directory-menu" aria-label="Browse folder"')
     expect(controls).toContain('id="mdview:directory-menu" popover')
     expect(controls).toContain('href="./index.md"')
-    expect(controls).toContain('new EventSource("/__mdview/events?file=README.md")')
+    expect(home).toContain('new EventSource("/__mdview/events?file=README.md")')
 
     const index = await (await get('/docs/z%20folder/')).text()
     expect(index).toContain('Folder index</h1>')

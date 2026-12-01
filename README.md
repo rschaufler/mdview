@@ -26,7 +26,7 @@ mdview serve [dir]                  # serve dir on 127.0.0.1 with links and live
 `mdview serve [dir]` listens on `127.0.0.1` on a free port and prints its URL as the first line.
 
 - Renders each Markdown file on request, so links between Markdown files work. Other files, such as images, are sent as they are.
-- Shows a folder's first available index file in this order (`README.md`, `readme.md`, `index.md`). Select the folder icon in the bottom-right corner to browse subfolders and Markdown files.
+- Shows a folder's first available index file in this order (`README.md`, `readme.md`, `index.md`). Select the folder icon in the top-left corner to browse subfolders and Markdown files.
 - Shows the contents page directly if the folder has no index file. Both views link to the parent folder when it is within the served root.
 - Reloads an open page after its file changes.
 - Only sends files below `dir`, also through symlinks.
