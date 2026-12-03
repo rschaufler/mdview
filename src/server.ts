@@ -2,7 +2,8 @@ import { watch } from 'node:fs'
 import { readdir, realpath, stat } from 'node:fs/promises'
 import { basename, dirname, extname, join, relative, sep } from 'node:path'
 import { renderDirectoryPage, renderPage } from './render.ts'
-import type { DirectoryEntry } from './render.ts'
+import { sidebar, treeRows } from './tree.ts'
+import type { DirectoryEntry } from './tree.ts'
 
 const EVENTS = '/__mdview/events'
 const MARKDOWN = new Set(['.md', '.markdown'])
@@ -32,34 +33,125 @@ async function respond(
   top: string,
 ): Promise<Response> {
   const url = new URL(request.url)
+  if (url.pathname === '/__mdview/sidebar.js') {
+    return new Response(Bun.file(new URL('./sidebar.js', import.meta.url)), { headers: NO_STORE })
+  }
   if (url.pathname === EVENTS) {
-    const file = await inside(top, `/${url.searchParams.get('file') ?? ''}`)
-    if (file === undefined) return notFound()
+    const file = await resolveInside(top, join(top, url.searchParams.get('file') ?? ''))
+    if (file === undefined || !(await Bun.file(file).exists())) return notFound()
     server.timeout(request, 0)
     return events(file, request.signal)
   }
 
-  const path = await inside(top, url.pathname)
+  const fragment = url.pathname === '/__mdview/tree'
+  const pathname = fragment ? url.searchParams.get('dir') : decodePath(url.pathname)
+  if (pathname?.startsWith('/') !== true) return notFound()
+  const names = pathname.split('/').filter(Boolean)
+  if (names.some((name) => name === '.' || name === '..')) return notFound()
+  const path = await resolveInside(top, join(top, ...names))
   if (path === undefined) return notFound()
-  if ((await stat(path)).isDirectory()) {
-    // Relative links resolve against the folder only with a trailing slash.
-    if (!url.pathname.endsWith('/')) return Response.redirect(`${url.pathname}/`, 301)
-    const [index, entries] = await Promise.all([indexFile(top, path), listDirectory(top, path)])
-    const pathname = decodeURIComponent(url.pathname)
-    if (index === undefined) return htmlResponse(renderDirectoryPage(pathname, entries))
-    return htmlResponse(
-      renderDirectoryPage(pathname, entries, {
-        markdown: await Bun.file(index).text(),
-        sourcePath: index,
-        events: fileEventsUrl(top, index),
-      }),
-    )
+  const directory = (await stat(path, { throwIfNoEntry: false }))?.isDirectory()
+  if (directory === undefined || (fragment && !directory)) return notFound()
+  if (!directory && !MARKDOWN.has(extname(path).toLowerCase())) {
+    return new Response(Bun.file(path), { headers: NO_STORE })
+  }
+  const href =
+    '/' +
+    names.map((name) => encodeURIComponent(name)).join('/') +
+    (directory && names.length > 0 ? '/' : '')
+  if (directory && !fragment && !url.pathname.endsWith('/')) {
+    return Response.redirect(href + url.search, 301)
   }
 
-  if (!MARKDOWN.has(extname(path).toLowerCase()))
-    return new Response(Bun.file(path), { headers: NO_STORE })
-  const page = renderPage(await Bun.file(path).text(), path, { events: fileEventsUrl(top, path) })
-  return htmlResponse(page)
+  const folders = await folderTrail(top, names, directory, fragment, url.search)
+  if (folders instanceof Response) return folders
+  return renderServedPath(top, path, href, directory, folders, fragment)
+}
+
+interface Folder {
+  readonly href: string
+  readonly path: string
+}
+
+async function folderTrail(
+  top: string,
+  names: string[],
+  directory: boolean,
+  fragment: boolean,
+  search: string,
+): Promise<Folder[] | Response> {
+  let parent = { href: '/', path: top }
+  const folders = [parent]
+  for (const [i, name] of (directory ? names : names.slice(0, -1)).entries()) {
+    // oxlint-disable-next-line no-await-in-loop -- resolve aliases one level at a time
+    const resolved = await resolveInside(top, join(parent.path, name))
+    if (resolved === undefined) return notFound()
+    const ancestor = folders.find((folder) => folder.path === resolved)
+    if (ancestor) {
+      if (fragment) return notFound()
+      const rest = names
+        .slice(i + 1)
+        .map((part) => encodeURIComponent(part))
+        .join('/')
+      return Response.redirect(ancestor.href + rest + (directory && rest ? '/' : '') + search, 302)
+    }
+    parent = { href: parent.href + encodeURIComponent(name) + '/', path: resolved }
+    folders.push(parent)
+  }
+
+  return folders
+}
+
+async function renderServedPath(
+  top: string,
+  path: string,
+  href: string,
+  directory: boolean,
+  folders: Folder[],
+  fragment: boolean,
+): Promise<Response> {
+  if (fragment) {
+    const entries = await listDirectory(
+      top,
+      path,
+      folders.map((folder) => folder.path),
+    )
+    return htmlResponse(treeRows({ href, entries }))
+  }
+  const [branches, source] = await Promise.all([
+    Promise.all(
+      folders.map(async (folder, i) => ({
+        href: folder.href,
+        entries: await listDirectory(
+          top,
+          folder.path,
+          folders.slice(0, i + 1).map((part) => part.path),
+        ),
+      })),
+    ),
+    directory ? indexFile(top, path) : path,
+  ])
+  const [root, ...descendants] = branches
+  if (!root) return notFound()
+  const navigation = sidebar(basename(top) || '/', href, root, descendants)
+  if (source === undefined) {
+    const entries = branches.at(-1)?.entries ?? []
+    return htmlResponse(renderDirectoryPage(decodeURIComponent(href), entries, navigation))
+  }
+  return htmlResponse(
+    renderPage(await Bun.file(source).text(), source, {
+      events: fileEventsUrl(top, source),
+      sidebar: navigation,
+    }),
+  )
+}
+
+function decodePath(pathname: string): string | undefined {
+  try {
+    return decodeURIComponent(pathname)
+  } catch {
+    return undefined
+  }
 }
 
 function fileEventsUrl(top: string, path: string): string {
@@ -72,15 +164,6 @@ function htmlResponse(page: string): Response {
   })
 }
 
-/** Resolves a URL path below `top`, following symlinks. Returns undefined for missing or outside paths. */
-async function inside(top: string, urlPath: string): Promise<string | undefined> {
-  try {
-    return await resolveInside(top, join(top, decodeURIComponent(urlPath)))
-  } catch {
-    return undefined
-  }
-}
-
 async function resolveInside(top: string, candidate: string): Promise<string | undefined> {
   let path: string
   try {
@@ -88,7 +171,7 @@ async function resolveInside(top: string, candidate: string): Promise<string | u
   } catch {
     return undefined
   }
-  return path === top || path.startsWith(top + sep) ? path : undefined
+  return path === top || path.startsWith(top.endsWith(sep) ? top : top + sep) ? path : undefined
 }
 
 async function indexFile(top: string, dir: string): Promise<string | undefined> {
@@ -102,7 +185,11 @@ async function indexFile(top: string, dir: string): Promise<string | undefined> 
   return undefined
 }
 
-async function listDirectory(top: string, dir: string): Promise<DirectoryEntry[]> {
+async function listDirectory(
+  top: string,
+  dir: string,
+  ancestors: readonly string[],
+): Promise<DirectoryEntry[]> {
   const entries = await readdir(dir, { withFileTypes: true })
   const links = await Promise.all(
     entries.map(async (entry) => {
@@ -114,7 +201,11 @@ async function listDirectory(top: string, dir: string): Promise<DirectoryEntry[]
       const markdown =
         info?.isFile() === true && MARKDOWN.has(extname(target ?? entry.name).toLowerCase())
       if (!directory && !markdown) return null
-      return { name: entry.name, directory }
+      return {
+        name: entry.name,
+        directory,
+        expandable: directory && (target === undefined || !ancestors.includes(target)),
+      }
     }),
   )
   return links

@@ -1,0 +1,213 @@
+body.mdview-server {
+  --side-bg: #f6f8fa;
+  --side-fg: #24292f;
+  --side-muted: #59636e;
+  --side-border: #d1d9e0;
+  --side-hover: #eaeef2;
+  --side-active: #ddedff;
+  --side-accent: #0969da;
+  display: grid;
+  grid-template-columns: clamp(14rem, 23vw, 19rem) minmax(0, 1fr);
+  color-scheme: light dark;
+}
+@media (prefers-color-scheme: dark) {
+  body.mdview-server {
+    --side-bg: #151b23;
+    --side-fg: #e6edf3;
+    --side-muted: #9da7b3;
+    --side-border: #30363d;
+    --side-hover: #212830;
+    --side-active: #183454;
+    --side-accent: #79b8ff;
+  }
+}
+#mdview-sidebar,
+body.mdview-server > .mobile-bar,
+body.mdview-server > .skip-link {
+  font:
+    14px/1.45 -apple-system,
+    BlinkMacSystemFont,
+    'Segoe UI',
+    sans-serif;
+  color: var(--side-fg);
+}
+#mdview-sidebar {
+  position: sticky;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  height: 100dvh;
+  min-width: 0;
+  background: var(--side-bg);
+  border-right: 1px solid var(--side-border);
+}
+#mdview-sidebar header,
+body.mdview-server > .mobile-bar {
+  padding: 0.8rem 1rem;
+  border-bottom: 1px solid var(--side-border);
+}
+#mdview-sidebar header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+#mdview-sidebar .brand {
+  font-size: 1.15rem;
+  font-weight: 700;
+  letter-spacing: -0.04em;
+}
+#mdview-sidebar nav {
+  padding: 0.6rem 0.5rem 1rem;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+#mdview-sidebar ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+#mdview-sidebar li > ul {
+  margin-left: 0.95rem;
+  padding-left: 0.35rem;
+  border-left: 1px solid var(--side-border);
+}
+#mdview-sidebar .tree-symbols {
+  position: absolute;
+}
+#mdview-sidebar .tree-icon {
+  width: 1rem;
+  height: 1rem;
+  flex-shrink: 0;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  color: var(--side-muted);
+}
+#mdview-sidebar .tree-row {
+  display: flex;
+  align-items: center;
+}
+#mdview-sidebar a {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  color: inherit;
+  text-decoration: none;
+  border-radius: 0.3rem;
+  padding: 0.3rem 0.4rem;
+  overflow-wrap: anywhere;
+}
+#mdview-sidebar .tree-row a {
+  flex: 1;
+  min-width: 0;
+}
+#mdview-sidebar .tree-row a:first-child {
+  margin-left: 1.5rem;
+}
+#mdview-sidebar .tree-root {
+  font-weight: 600;
+  margin-bottom: 0.35rem;
+}
+#mdview-sidebar button,
+body.mdview-server > .mobile-bar button {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  border-radius: 0.3rem;
+}
+#mdview-sidebar .tree-toggle {
+  width: 1.5rem;
+  min-height: 1.85rem;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  padding: 0;
+}
+#mdview-sidebar .tree-toggle[aria-expanded='true'] svg {
+  transform: rotate(90deg);
+}
+#mdview-sidebar :is(a, button):hover,
+body.mdview-server > .mobile-bar button:hover {
+  background: var(--side-hover);
+}
+#mdview-sidebar [aria-current='page'] {
+  color: var(--side-accent);
+  background: var(--side-active);
+  font-weight: 600;
+}
+#mdview-sidebar :focus-visible,
+body.mdview-server > .mobile-bar :focus-visible {
+  outline: 2px solid var(--side-accent);
+  outline-offset: -2px;
+}
+#mdview-sidebar .tree-note {
+  padding: 0.35rem 0.5rem;
+  color: var(--side-muted);
+  font-size: 0.85rem;
+}
+#mdview-sidebar .tree-note button {
+  text-decoration: underline;
+}
+body.mdview-server > .skip-link {
+  position: fixed;
+  top: 0.25rem;
+  left: 0.25rem;
+  z-index: 3;
+  padding: 0.5rem;
+  background: var(--side-bg);
+  transform: translateY(-150%);
+}
+body.mdview-server > .skip-link:focus {
+  transform: none;
+}
+body.mdview-server > .mobile-bar,
+#mdview-close {
+  display: none;
+}
+#mdview-drawer {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  width: min(20rem, 88vw);
+  height: 100dvh;
+  max-height: none;
+}
+#mdview-drawer::backdrop {
+  background: #0006;
+}
+@media (max-width: 767.98px) {
+  body.mdview-server {
+    display: block;
+  }
+  body > #mdview-sidebar {
+    display: none;
+  }
+  body.mdview-server > .mobile-bar {
+    display: block;
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    padding: 0.25rem 0.65rem;
+    background: var(--side-bg);
+  }
+  body.mdview-server > .mobile-bar button,
+  #mdview-close {
+    min-height: 2.5rem;
+    padding-inline: 0.6rem;
+  }
+  #mdview-close {
+    display: block;
+    font-size: 1.35rem;
+  }
+  html:has(#mdview-drawer[open]) {
+    overflow: hidden;
+  }
+  .mdview-server .markdown-body :target {
+    scroll-margin-top: 3rem;
+  }
+}

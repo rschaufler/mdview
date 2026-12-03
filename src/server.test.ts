@@ -30,6 +30,8 @@ beforeAll(async () => {
   await symlink(join(dir, 'secret.md'), join(root, 'docs', 'README.md'))
   await symlink(join(dir, 'secret.md'), join(root, 'docs', 'outside.md'))
   await symlink(join(root, 'docs', 'z folder'), join(root, 'docs', 'linked folder'))
+  await symlink(root, join(root, 'docs', 'up'))
+  await writeFile(join(root, 'docs', 'z folder', '100% #.md'), '# Percent\n')
   server = await serve(root)
 })
 
@@ -51,7 +53,9 @@ describe('serve', () => {
     expect(html).toContain('Guide</h1>')
     expect(html).toContain('href="../README.md"')
     expect(html).toContain('new EventSource("/__mdview/events?file=docs%2Fguide.md")')
-    expect(html).not.toContain('popovertarget')
+    expect(html).toContain('href="/docs/guide.md" aria-current="page"')
+    expect(html).toContain('value="/docs/" aria-label="Toggle docs" aria-expanded="true"')
+    expect(html).not.toContain('100%25')
   })
 
   test('sends other files as they are', async () => {
@@ -60,21 +64,22 @@ describe('serve', () => {
     expect(await response.text()).toContain('<svg')
   })
 
-  test('shows a folder menu alongside the README or index.md', async () => {
+  test('renders folder indexes with the same project tree as direct file links', async () => {
     const home = await (await get('/')).text()
     const [controls, article] = home.split('<article class="markdown-body">')
     expect(article).toContain('Home</h1>')
     expect(article).toContain('href="docs"')
     expect(article).not.toContain('href="./index.md"')
-    expect(controls).toContain('popovertarget="mdview:directory-menu" aria-label="Browse folder"')
-    expect(controls).toContain('id="mdview:directory-menu" popover')
-    expect(controls).toContain('href="./index.md"')
+    expect(controls).toContain('aria-label="File tree"')
+    expect(controls).toContain('href="/" aria-current="page"')
+    expect(controls).toContain('href="/index.md"')
     expect(home).toContain('new EventSource("/__mdview/events?file=README.md")')
 
     const index = await (await get('/docs/z%20folder/')).text()
     expect(index).toContain('Folder index</h1>')
     expect(index).toContain('href="../guide.md"')
-    expect(index).toContain('href="../">Parent folder</a>')
+    expect(index).toContain('href="/docs/z%20folder/" aria-current="page"')
+    expect(index).toContain('href="/docs/z%20folder/100%25%20%23.md"')
   })
 
   test('refuses files outside the root, also through symlinks', async () => {
@@ -100,10 +105,16 @@ describe('directory contents', () => {
     expect(response.headers.get('content-type')).toContain('text/html')
     const html = await response.text()
     expect(html).toContain('<h1>Contents of /docs/</h1>')
-    expect(Array.from(html.matchAll(/href="([^"]+)"/gu), (match) => match[1])).toEqual([
+    expect(
+      Array.from(
+        (html.split('<article class="markdown-body">')[1] ?? '').matchAll(/href="([^"]+)"/gu),
+        (match) => match[1],
+      ),
+    ).toEqual([
       '../',
       './a%20folder/',
       './linked%20folder/',
+      './up/',
       './z%20folder/',
       './A%20%26%20%5Bdraft%5D%20%231.MARKDOWN',
       './guide.md',
@@ -131,6 +142,34 @@ describe('directory contents', () => {
     } finally {
       await emptyRoot.stop(true)
     }
+  })
+})
+
+describe('tree branches', () => {
+  test('loads only immediate children through the visible folder alias', async () => {
+    const rows = await (await get('/__mdview/tree?dir=/docs/')).text()
+    expect(rows).toContain('value="/docs/linked%20folder/"')
+    expect(rows).toContain('href="/docs/up/"')
+    expect(rows).not.toContain('value="/docs/up/"')
+    expect(rows).not.toContain('outside.md')
+    expect(rows).not.toContain('100%25')
+    const alias = await (await get('/__mdview/tree?dir=/docs/linked%20folder/')).text()
+    expect(alias).toContain('href="/docs/linked%20folder/100%25%20%23.md"')
+    const direct = await get('/docs/linked%20folder/100%25%20%23.md')
+    expect(await direct.text()).toContain(
+      'href="/docs/linked%20folder/100%25%20%23.md" aria-current="page"',
+    )
+    const cycle = await get('/docs/up/docs/guide.md')
+    expect(cycle.headers.get('location')).toBe('/docs/guide.md')
+  })
+
+  test('validates the folder and host before returning tree rows', async () => {
+    const folders = ['/docs/outside.md', '/docs/guide.md', '/missing', '/..', '/docs/up/']
+    const responses = await Promise.all(
+      folders.map((folder) => get('/__mdview/tree?dir=' + encodeURIComponent(folder))),
+    )
+    for (const response of responses) expect(response.status).toBe(404)
+    expect((await get('/__mdview/tree?dir=/', 'example.com')).status).toBe(403)
   })
 })
 
